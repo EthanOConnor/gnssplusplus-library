@@ -2,6 +2,7 @@
 #include <libgnss++/algorithms/rtk_ar_evaluation.hpp>
 #include <libgnss++/algorithms/rtk_ar_selection.hpp>
 #include <libgnss++/algorithms/lambda.hpp>
+#include <libgnss++/algorithms/rtk_ar_helper.hpp>
 #include <libgnss++/algorithms/rtk_par.hpp>
 #include <libgnss++/algorithms/rtk_measurement.hpp>
 #include <libgnss++/algorithms/rtk_selection.hpp>
@@ -1873,10 +1874,14 @@ bool RTKProcessor::resolveAmbiguities(std::vector<DDPair> dd_pairs) {
     };
 
     if (rtk_config_.enable_wide_lane_ar) {
-        const double wide_lane_threshold =
-            std::max(0.0, rtk_config_.wide_lane_acceptance_threshold);
+        // First collect all valid (L1,L2) DD pairs that are eligible for
+        // wide-lane fixing. Both paths (legacy per-pair MW threshold and
+        // the joint LAMBDA+FFRT path) share this enumeration.
+        std::vector<std::pair<int, int>> wl_pair_indices;
+        wl_pair_indices.reserve(nb / 2);
         for (int i = 0; i < nb; ++i) {
-            if (dd_pairs[i].freq != 0 || dd_pairs[i].ref_sat.system == GNSSSystem::GLONASS) {
+            if (dd_pairs[i].freq != 0 ||
+                dd_pairs[i].ref_sat.system == GNSSSystem::GLONASS) {
                 continue;
             }
             int l2_pair = -1;
@@ -1888,26 +1893,88 @@ bool RTKProcessor::resolveAmbiguities(std::vector<DDPair> dd_pairs) {
                     break;
                 }
             }
-            if (l2_pair < 0) {
-                continue;
+            if (l2_pair >= 0) {
+                wl_pair_indices.emplace_back(i, l2_pair);
             }
-
-            wide_lane_total++;
-            double wide_lane_float = 0.0;
-            if (!compute_wide_lane_float(i, l2_pair, wide_lane_float)) {
-                continue;
-            }
-            const double fixed_integer = std::round(wide_lane_float);
-            if (distanceToNearestInteger(wide_lane_float) >= wide_lane_threshold) {
-                continue;
-            }
-
-            wide_lane_constraints.push_back({i, l2_pair, fixed_integer});
-            wide_lane_fixed++;
         }
-        if (wide_lane_total > 0) {
-            std::clog << "[RTK-AR] WL fixed " << wide_lane_fixed
-                      << "/" << wide_lane_total << "\n";
+
+        if (rtk_config_.wl_lambda_mode) {
+            // LAMBDA-on-WL-subspace + FFRT gate.
+            //
+            // Build the (nwl)-dim WL-transformed DD ambiguity vector
+            // from the current filter DD float vector via T_wl, where
+            // T_wl has a +1 in the L1 column and a −1 in the L2 column
+            // for each (L1,L2) pair. The WL ambiguity covariance is
+            // T_wl * Qb * T_wl.T; running LAMBDA on this jointly-
+            // transformed subspace decorrelates across pairs and
+            // exposes a single bootstrap + ratio gate for the whole
+            // set, which is strictly stronger than the single-epoch
+            // per-pair MW distance threshold at preventing false
+            // wide-lane fixes.
+            const int nwl = static_cast<int>(wl_pair_indices.size());
+            wide_lane_total = nwl;
+            if (nwl >= rtk_config_.wl_par_min_size) {
+                MatrixXd T_wl = MatrixXd::Zero(nwl, nb);
+                for (int k = 0; k < nwl; ++k) {
+                    T_wl(k, wl_pair_indices[k].first) = 1.0;
+                    T_wl(k, wl_pair_indices[k].second) = -1.0;
+                }
+                VectorXd wl_float = T_wl * dd_float;
+                MatrixXd wl_Q = T_wl * Qb * T_wl.transpose();
+                wl_Q = (wl_Q + wl_Q.transpose()) * 0.5;
+                for (int i = 0; i < nwl; ++i) {
+                    if (wl_Q(i, i) < 1e-6) wl_Q(i, i) = 1e-6;
+                }
+
+                VectorXd wl_fixed;
+                VectorXd wl_D;
+                double wl_ratio = 0.0;
+                double wl_psucc = 0.0;
+                bool wl_accepted = false;
+                if (lambdaSearch(wl_float, wl_Q, wl_fixed, wl_ratio, &wl_D)) {
+                    wl_psucc = rtk_ar_helper::bootstrapSuccessRate(wl_D);
+                    if (rtk_ar_helper::acceptByBootstrapAndRatio(
+                            wl_psucc, rtk_config_.wl_par_min_success_rate,
+                            wl_ratio, rtk_config_.wl_par_min_ratio)) {
+                        wl_accepted = true;
+                        wide_lane_fixed = nwl;
+                        for (int k = 0; k < nwl; ++k) {
+                            wide_lane_constraints.push_back(
+                                {wl_pair_indices[k].first,
+                                 wl_pair_indices[k].second,
+                                 wl_fixed(k)});
+                        }
+                    }
+                }
+                std::clog << "[RTK-AR] WL-LAMBDA " << wide_lane_fixed
+                          << "/" << wide_lane_total
+                          << " ratio=" << wl_ratio
+                          << " psucc=" << wl_psucc
+                          << " accepted=" << (wl_accepted ? "y" : "n")
+                          << "\n";
+            }
+        } else {
+            // Legacy per-pair single-epoch MW distance threshold.
+            const double wide_lane_threshold =
+                std::max(0.0, rtk_config_.wide_lane_acceptance_threshold);
+            for (const auto& [l1_pair, l2_pair] : wl_pair_indices) {
+                wide_lane_total++;
+                double wide_lane_float = 0.0;
+                if (!compute_wide_lane_float(l1_pair, l2_pair, wide_lane_float)) {
+                    continue;
+                }
+                const double fixed_integer = std::round(wide_lane_float);
+                if (distanceToNearestInteger(wide_lane_float) >= wide_lane_threshold) {
+                    continue;
+                }
+
+                wide_lane_constraints.push_back({l1_pair, l2_pair, fixed_integer});
+                wide_lane_fixed++;
+            }
+            if (wide_lane_total > 0) {
+                std::clog << "[RTK-AR] WL fixed " << wide_lane_fixed
+                          << "/" << wide_lane_total << "\n";
+            }
         }
     }
 

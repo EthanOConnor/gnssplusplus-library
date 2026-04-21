@@ -136,8 +136,34 @@ public:
 
         /// Threshold for accepting a wide-lane float as an integer (cycles).
         /// |WL_float - round(WL_float)| < threshold → fix. 0.25 is the worktree
-        /// default; only referenced when enable_wide_lane_ar = true.
+        /// default; only referenced when enable_wide_lane_ar = true and
+        /// wl_lambda_mode = false.
         double wide_lane_acceptance_threshold = 0.25;
+
+        // === WL-LAMBDA-on-subspace knobs (active only when
+        // enable_wide_lane_ar = true AND wl_lambda_mode = true). ===
+        //
+        // Replaces the per-pair hard-threshold single-epoch MW fix
+        // loop with a single joint LAMBDA + FFRT (bootstrap + ratio)
+        // gate on the WL-transformed DD ambiguity subspace. Joint
+        // LAMBDA decorrelates across pairs, so reliability on a
+        // mixed-quality constellation dominates the per-pair path.
+        // See `rtk_ar_helper.hpp` and Verhagen et al., LAMBDA 4.0,
+        // GPS Solutions 2024.
+
+        /// When true, the WL pre-step runs LAMBDA + FFRT on the WL-
+        /// transformed DD subspace instead of the single-epoch MW
+        /// distance gate. false (default) preserves the existing
+        /// `wide_lane_acceptance_threshold` behavior byte-identically.
+        bool wl_lambda_mode = false;
+        /// Minimum Teunissen-1998 bootstrap success rate on the WL
+        /// subspace LAMBDA solution.
+        double wl_par_min_success_rate = 0.99;
+        /// Minimum LAMBDA ratio (s_2/s_1) on the WL subspace.
+        double wl_par_min_ratio = 3.0;
+        /// Minimum number of (L1,L2) DD pairs required to run joint WL
+        /// LAMBDA; below this, no WL constraints are emitted.
+        int wl_par_min_size = 3;
 
         // === FFRT-PAR knobs (active only when ar_mode == PARTIAL). ===
         //

@@ -100,6 +100,15 @@ struct SolveConfig {
     bool enable_wide_lane_ar = false;
     double wide_lane_acceptance_threshold = 0.25;
 
+    // WL-LAMBDA-subspace mode + FFRT gate.
+    // --wl-lambda-mode replaces per-pair hard-threshold MW fix with
+    // joint LAMBDA + bootstrap + ratio gate on the WL-transformed
+    // DD subspace. Byte-identical noop when flag absent.
+    bool wl_lambda_mode = false;
+    double wl_par_min_success_rate = 0.99;
+    double wl_par_min_ratio = 3.0;
+    int wl_par_min_size = 3;
+
     // PARTIAL-mode FFRT-PAR dispatch + tuning.
     // --ar-mode continuous (default) keeps the existing AR path.
     // --ar-mode partial triggers Verhagen-2013 FFRT-PAR in rtk_par.cpp.
@@ -568,6 +577,14 @@ SolveConfig parseArguments(int argc, char* argv[]) {
             } else {
                 argumentError("unsupported --ar-mode value: " + value, argv[0]);
             }
+        } else if (arg == "--wl-lambda-mode") {
+            config.wl_lambda_mode = true;
+        } else if (arg == "--wl-par-min-success-rate" && i + 1 < argc) {
+            config.wl_par_min_success_rate = std::stod(argv[++i]);
+        } else if (arg == "--wl-par-min-ratio" && i + 1 < argc) {
+            config.wl_par_min_ratio = std::stod(argv[++i]);
+        } else if (arg == "--wl-par-min-size" && i + 1 < argc) {
+            config.wl_par_min_size = std::stoi(argv[++i]);
         } else if (arg == "--par-min-success-rate" && i + 1 < argc) {
             config.par_min_success_rate = std::stod(argv[++i]);
         } else if (arg == "--par-min-ratio" && i + 1 < argc) {
@@ -785,6 +802,10 @@ int main(int argc, char* argv[]) {
         libgnss::RTKProcessor::RTKConfig rtk_config;
         rtk_config.max_baseline_length = config.max_baseline_length_m;
         rtk_config.ar_mode = config.ar_mode;
+        rtk_config.wl_lambda_mode = config.wl_lambda_mode;
+        rtk_config.wl_par_min_success_rate = config.wl_par_min_success_rate;
+        rtk_config.wl_par_min_ratio = config.wl_par_min_ratio;
+        rtk_config.wl_par_min_size = config.wl_par_min_size;
         rtk_config.par_min_success_rate = config.par_min_success_rate;
         rtk_config.par_min_ratio = config.par_min_ratio;
         rtk_config.par_min_size = config.par_min_size;
