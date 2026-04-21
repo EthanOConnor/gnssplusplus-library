@@ -18,13 +18,19 @@ using Eigen::MatrixXd;
  * [2] X.-W.Chang, X.Yang, T.Zhou, MLAMBDA: A modified LAMBDA method for
  *     integer least-squares estimation, J.Geodesy, Vol.79, 552-565, 2005
  *
- * @param float_amb   Float ambiguity estimates (n x 1)
- * @param Q_amb       Ambiguity covariance matrix (n x n, positive definite)
- * @param fixed_amb   Output: best integer solution (n x 1)
- * @param ratio       Output: ratio of 2nd-best to best squared residual
+ * @param float_amb         Float ambiguity estimates (n x 1)
+ * @param Q_amb             Ambiguity covariance matrix (n x n, positive definite)
+ * @param fixed_amb         Output: best integer solution (n x 1)
+ * @param ratio             Output: ratio of 2nd-best to best squared residual
+ * @param decorrelated_D    Optional output: post-reduction LtDL diagonal
+ *                          (conditional variances of the decorrelated
+ *                          ambiguities). Consumers of the Teunissen-1998
+ *                          integer-bootstrap success rate need this vector.
+ *                          Pass `nullptr` to skip. Resized to length n on success.
  * @return true on success
  */
 bool lambdaSearch(const VectorXd& float_amb, const MatrixXd& Q_amb,
-                  VectorXd& fixed_amb, double& ratio);
+                  VectorXd& fixed_amb, double& ratio,
+                  VectorXd* decorrelated_D = nullptr);
 
 } // namespace libgnss

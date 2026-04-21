@@ -169,7 +169,8 @@ static int solveBestZt(int n, const double* Z, const double* e, double* f) {
 }
 
 bool lambdaSearch(const VectorXd& float_amb, const MatrixXd& Q_amb,
-                  VectorXd& fixed_amb, double& ratio) {
+                  VectorXd& fixed_amb, double& ratio,
+                  VectorXd* decorrelated_D) {
     int n = float_amb.size();
     int m = 2;  // find 2 best solutions for ratio test
     if (n <= 0) return false;
@@ -194,6 +195,14 @@ bool lambdaSearch(const VectorXd& float_amb, const MatrixXd& Q_amb,
 
     // Reduction
     reduction(n, L.data(), D.data(), Z.data());
+
+    // Emit decorrelated D (post-reduction) for consumers that need the
+    // Teunissen-1998 integer-bootstrap success rate. Captured AFTER the
+    // reduction so the output vector is in the decorrelated Z-space.
+    if (decorrelated_D != nullptr) {
+        decorrelated_D->resize(n);
+        for (int i = 0; i < n; ++i) (*decorrelated_D)(i) = D[i];
+    }
 
     // z = Z' * a
     for (int i = 0; i < n; ++i) {

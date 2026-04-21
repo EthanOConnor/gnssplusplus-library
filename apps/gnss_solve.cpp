@@ -99,6 +99,17 @@ struct SolveConfig {
     double max_postfix_residual_rms = 0.0;
     bool enable_wide_lane_ar = false;
     double wide_lane_acceptance_threshold = 0.25;
+
+    // PARTIAL-mode FFRT-PAR dispatch + tuning.
+    // --ar-mode continuous (default) keeps the existing AR path.
+    // --ar-mode partial triggers Verhagen-2013 FFRT-PAR in rtk_par.cpp.
+    // --ar-mode off suppresses AR entirely.
+    libgnss::RTKProcessor::RTKConfig::AmbiguityResolutionMode ar_mode =
+        libgnss::RTKProcessor::RTKConfig::AmbiguityResolutionMode::CONTINUOUS;
+    double par_min_success_rate = 0.99;
+    double par_min_ratio = 3.0;
+    int par_min_size = 4;
+    int par_max_drops = 16;
 };
 
 double timeDiffSeconds(const libgnss::GNSSTime& a, const libgnss::GNSSTime& b) {
@@ -540,6 +551,31 @@ SolveConfig parseArguments(int argc, char* argv[]) {
             config.ratio_threshold_set = true;
         } else if (arg == "--preset" && i + 1 < argc) {
             config.preset = parseRTKTuningPreset(argv[++i], argv[0]);
+        } else if (arg == "--ar-mode" && i + 1 < argc) {
+            const std::string value(argv[++i]);
+            if (value == "continuous") {
+                config.ar_mode = libgnss::RTKProcessor::RTKConfig::
+                    AmbiguityResolutionMode::CONTINUOUS;
+            } else if (value == "partial") {
+                config.ar_mode = libgnss::RTKProcessor::RTKConfig::
+                    AmbiguityResolutionMode::PARTIAL;
+            } else if (value == "instantaneous") {
+                config.ar_mode = libgnss::RTKProcessor::RTKConfig::
+                    AmbiguityResolutionMode::INSTANTANEOUS;
+            } else if (value == "off") {
+                config.ar_mode = libgnss::RTKProcessor::RTKConfig::
+                    AmbiguityResolutionMode::OFF;
+            } else {
+                argumentError("unsupported --ar-mode value: " + value, argv[0]);
+            }
+        } else if (arg == "--par-min-success-rate" && i + 1 < argc) {
+            config.par_min_success_rate = std::stod(argv[++i]);
+        } else if (arg == "--par-min-ratio" && i + 1 < argc) {
+            config.par_min_ratio = std::stod(argv[++i]);
+        } else if (arg == "--par-min-size" && i + 1 < argc) {
+            config.par_min_size = std::stoi(argv[++i]);
+        } else if (arg == "--par-max-drops" && i + 1 < argc) {
+            config.par_max_drops = std::stoi(argv[++i]);
         } else if (arg == "--arfilter") {
             config.enable_ar_filter = true;
             config.has_ar_filter_override = true;
@@ -748,7 +784,11 @@ int main(int argc, char* argv[]) {
         libgnss::SPPProcessor spp_processor;
         libgnss::RTKProcessor::RTKConfig rtk_config;
         rtk_config.max_baseline_length = config.max_baseline_length_m;
-        rtk_config.ar_mode = libgnss::RTKProcessor::RTKConfig::AmbiguityResolutionMode::CONTINUOUS;
+        rtk_config.ar_mode = config.ar_mode;
+        rtk_config.par_min_success_rate = config.par_min_success_rate;
+        rtk_config.par_min_ratio = config.par_min_ratio;
+        rtk_config.par_min_size = config.par_min_size;
+        rtk_config.par_max_drops = config.par_max_drops;
         rtk_config.ratio_threshold = config.ratio_threshold;
         rtk_config.ambiguity_ratio_threshold = config.ratio_threshold;
         rtk_config.hold_ambiguity_ratio_threshold = config.hold_ratio_threshold;

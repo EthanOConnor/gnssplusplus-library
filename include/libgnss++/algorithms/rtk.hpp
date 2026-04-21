@@ -138,6 +138,30 @@ public:
         /// |WL_float - round(WL_float)| < threshold → fix. 0.25 is the worktree
         /// default; only referenced when enable_wide_lane_ar = true.
         double wide_lane_acceptance_threshold = 0.25;
+
+        // === FFRT-PAR knobs (active only when ar_mode == PARTIAL). ===
+        //
+        // Partial ambiguity resolution (Verhagen & Teunissen 2013,
+        // "The ratio test for future GNSS ambiguity resolution", GPS
+        // Solutions 17(4)) runs LAMBDA on the current subset, gates the
+        // result on both the Teunissen-1998 bootstrap success rate and
+        // the classical LAMBDA ratio test, and greedily drops the
+        // worst-conditioned channel when the gate fails. These knobs
+        // tune that gate.
+        //
+        // Defaults follow Verhagen 2013: 0.99 success rate and ratio
+        // threshold 3.0 are appropriate for general surveying. For
+        // safety-of-life applications raise success to 0.999.
+
+        /// Minimum integer-bootstrap success rate (Teunissen 1998) for
+        /// the surviving PAR subset.
+        double par_min_success_rate = 0.99;
+        /// Minimum LAMBDA ratio (s_2 / s_1) for the surviving PAR subset.
+        double par_min_ratio = 3.0;
+        /// Smallest subset size still considered useful.
+        int par_min_size = 4;
+        /// Hard cap on channels PAR is willing to drop per epoch.
+        int par_max_drops = 16;
     };
 
     RTKProcessor();

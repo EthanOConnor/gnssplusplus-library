@@ -2,6 +2,7 @@
 #include <libgnss++/algorithms/rtk_ar_evaluation.hpp>
 #include <libgnss++/algorithms/rtk_ar_selection.hpp>
 #include <libgnss++/algorithms/lambda.hpp>
+#include <libgnss++/algorithms/rtk_par.hpp>
 #include <libgnss++/algorithms/rtk_measurement.hpp>
 #include <libgnss++/algorithms/rtk_selection.hpp>
 #include <libgnss++/algorithms/rtk_update.hpp>
@@ -1764,6 +1765,48 @@ bool RTKProcessor::resolveAmbiguities(std::vector<DDPair> dd_pairs) {
         if (consecutive_fix_count_ >= rtk_config_.min_hold_count && has_last_fixed_position_) {
             effective_ratio_threshold = 2.0;
         }
+    }
+
+    // === PARTIAL mode dispatch (FFRT-PAR, Verhagen & Teunissen 2013). ===
+    //
+    // OFF suppresses AR entirely. PARTIAL runs the principled FFRT-PAR
+    // flow in rtk_par.cpp — LAMBDA → Teunissen bootstrap + Verhagen
+    // ratio gate → greedy drop of worst-conditioned channel → repeat.
+    // CONTINUOUS / INSTANTANEOUS fall through to the existing full-set +
+    // preferred-subset + progressive-variance-drop path below, preserving
+    // all prior behavior byte-identically.
+    if (rtk_config_.ar_mode == RTKConfig::AmbiguityResolutionMode::OFF) {
+        return false;
+    }
+    if (rtk_config_.ar_mode == RTKConfig::AmbiguityResolutionMode::PARTIAL) {
+        rtk_par::FfrtParConfig par_cfg;
+        par_cfg.min_bootstrap_success_rate = rtk_config_.par_min_success_rate;
+        par_cfg.min_ratio = rtk_config_.par_min_ratio;
+        par_cfg.min_partial_size = rtk_config_.par_min_size;
+        par_cfg.max_drops = rtk_config_.par_max_drops;
+        const auto par_result =
+            rtk_par::solveFfrtPar(dd_float, Qb, par_cfg);
+        if (!par_result.fixed) return false;
+
+        // Project the PAR subset back into the pre-subset dd_pairs
+        // ordering and apply the fixed-head-state update.
+        const auto subset_matrices = rtk_ar_evaluation::extractSubset(
+            dd_float, Qb, Qab, par_result.surviving_indices);
+        VectorXd xa;
+        if (!rtk_ar_evaluation::solveFixedHeadState(
+                head_state, subset_matrices.Qab, subset_matrices.Qb,
+                subset_matrices.dd_float, par_result.fixed_ambiguities, xa)) {
+            return false;
+        }
+        fixed_baseline_ = xa.head<3>();
+        has_fixed_solution_ = true;
+        last_ar_ratio_ = par_result.ratio;
+        last_num_fixed_ambiguities_ =
+            static_cast<int>(par_result.fixed_ambiguities.size());
+        last_dd_pairs_ = dd_pairs;
+        last_best_subset_ = par_result.surviving_indices;
+        last_dd_fixed_ = par_result.fixed_ambiguities;
+        return true;
     }
 
     // === Wide-lane AR pre-step (default-off) ===

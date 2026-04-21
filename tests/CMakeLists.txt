@@ -15,6 +15,7 @@ if(GTest_FOUND)
         test_rtk_ar_evaluation.cpp
         test_rtk_ar_helper.cpp
         test_rtk_ar_selection.cpp
+        test_rtk_par.cpp
         test_rtk_slip_detection.cpp
         test_rtk_measurement.cpp
         test_rtk_update.cpp
