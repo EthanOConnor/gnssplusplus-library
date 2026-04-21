@@ -14,6 +14,7 @@ if(GTest_FOUND)
         test_ppp_atmosphere.cpp
         test_rtk_ar_evaluation.cpp
         test_rtk_ar_selection.cpp
+        test_rtk_mw_tracker.cpp
         test_rtk_slip_detection.cpp
         test_rtk_measurement.cpp
         test_rtk_update.cpp
