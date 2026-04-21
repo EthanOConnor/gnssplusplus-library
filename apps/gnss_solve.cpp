@@ -107,7 +107,7 @@ struct SolveConfig {
     libgnss::RTKProcessor::RTKConfig::AmbiguityResolutionMode ar_mode =
         libgnss::RTKProcessor::RTKConfig::AmbiguityResolutionMode::CONTINUOUS;
     double par_min_success_rate = 0.99;
-    double par_min_ratio = 3.0;
+    double par_min_ratio = 9.0;
     int par_min_size = 4;
     int par_max_drops = 16;
 };

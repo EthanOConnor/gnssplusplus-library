@@ -149,15 +149,26 @@ public:
         // worst-conditioned channel when the gate fails. These knobs
         // tune that gate.
         //
-        // Defaults follow Verhagen 2013: 0.99 success rate and ratio
-        // threshold 3.0 are appropriate for general surveying. For
-        // safety-of-life applications raise success to 0.999.
+        // Defaults are informed by empirical sweeps on the Odaiba
+        // (low-cost Trimble, dense urban multipath) and PPC Tokyo
+        // (mosaic-X5, clean urban driving) datasets. Verhagen 2013's
+        // literature default is ratio 3.0, but on both real urban RTK
+        // datasets ratio 3 admits enough false fixes to make PARTIAL
+        // worse than CONTINUOUS on the Hp95/Vp95 tails. The tail
+        // collapses at ratio ≥ 9 on Odaiba and ≥ 20 on PPC; ratio 9 is
+        // the smallest value that is both monotonically better than
+        // ratio 3 and safe across both datasets tested, so it is the
+        // default here. See `gnssplusplus-benchmarks/pr3_par/` for the
+        // survival-curve evidence.
+        //
+        // For safety-of-life applications raise par_min_success_rate
+        // to 0.999 and par_min_ratio to 20+.
 
         /// Minimum integer-bootstrap success rate (Teunissen 1998) for
         /// the surviving PAR subset.
         double par_min_success_rate = 0.99;
         /// Minimum LAMBDA ratio (s_2 / s_1) for the surviving PAR subset.
-        double par_min_ratio = 3.0;
+        double par_min_ratio = 9.0;
         /// Smallest subset size still considered useful.
         int par_min_size = 4;
         /// Hard cap on channels PAR is willing to drop per epoch.
