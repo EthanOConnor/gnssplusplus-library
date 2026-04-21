@@ -47,8 +47,8 @@ See `docs/clas_port_architecture.md` for the port design and `docs/clas_validate
 gnssplusplus `develop` (post PR #19–#23) dominates RTKLIB `demo5` on the
 PPC-Dataset Tokyo and Nagoya urban runs across Fix count, Fix rate, and
 precision — with **no Phase 2 opt-in flags**. UrbanNav Tokyo Odaiba is dominated
-on Fix count, Hp95, and Vp95; Hmed sits within 9 cm of demo5 once
-`--enable-wide-lane-ar --wide-lane-threshold 0.10` is opted in.
+by the explicit `--preset odaiba` opt-in profile across Fix count, Fix rate,
+Hmed, Hp95, and Vp95.
 
 All runs below use `--mode kinematic --preset low-cost --match-tolerance-s 0.25`.
 
@@ -74,10 +74,10 @@ All runs below use `--mode kinematic --preset low-cost --match-tolerance-s 0.25`
 |----------------------------------------------------------------------------|-----------------:|------------:|:------------------:|:-----------:|:-----------:|
 | RTKLIB demo5                                                               | 595              | 7.22%       | **0.707**          | 27.878      | 45.212      |
 | gnssplusplus default                                                       | **1268** (+673)  | **36.98%**  | 1.707              | **19.585**  | **25.495**  |
-| gnssplusplus `--enable-wide-lane-ar --wide-lane-threshold 0.10`            | 818 (+223)       | 33.65%      | **0.799** (9 cm gap) | **19.971**  | **26.429**  |
+| gnssplusplus `--preset odaiba`                                             | **735** (+140)   | **32.81%**  | **0.698**          | **19.976**  | **26.440**  |
 
-PPC Tokyo + Nagoya need no Phase 2 flags. On Odaiba, `--enable-wide-lane-ar
---wide-lane-threshold 0.10` is the precision optimum.
+PPC Tokyo + Nagoya need no Phase 2 flags. On Odaiba, `--preset odaiba` is the
+explicit all-metric demo5-beating profile.
 
 | RTKLIB 2D | libgnss++ 2D |
 |---|---|
@@ -97,11 +97,11 @@ default behavior unless explicitly enabled.
 | `--max-pos-jump <m>` | Reject fix if the epoch-to-epoch position jump exceeds N meters. | `0` (disabled) |
 | `--max-consec-float-reset <N>` | Auto-reset ambiguities after N consecutive float epochs. | `0` (disabled) |
 | `--max-postfix-rms <m>` | Reject fix if the L1 post-fix DD phase residual RMS exceeds N meters. | `0` (disabled) |
-| `--enable-wide-lane-ar` + `--wide-lane-threshold <cycle>` | Pre-compute MW wide-lane integers and inject them as Kalman constraints into the LAMBDA search. Halves Hmed on Odaiba at the cost of ~35% Fix count. | `false` / `0.25` |
+| `--enable-wide-lane-ar` + `--wide-lane-threshold <cycle>` | Pre-compute MW wide-lane integers and inject them as Kalman constraints into the LAMBDA search. Odaiba's opt-in preset uses this to beat demo5 Hmed while still beating demo5 Fix count and tails. | `false` / `0.25` |
 
 These were added in PR #19–#23. On PPC Tokyo and Nagoya the defaults already
-win, so leave them off. On Odaiba (or other urban multipath sets),
-`--enable-wide-lane-ar --wide-lane-threshold 0.10` is the precision optimum.
+win, so leave them off. On Odaiba, use `--preset odaiba` for the explicit
+demo5-beating tradeoff.
 
 ## Docs
 
@@ -397,10 +397,11 @@ Current checked-in snapshot (kinematic, low-cost preset):
 
 - RTKLIB demo5: Fix `595` / Rate `7.22%` / Hmed `0.707 m` / Hp95 `27.878 m` / Vp95 `45.212 m`
 - libgnss++ default: Fix `1268` (+673) / Rate `36.98%` / Hmed `1.707 m` / Hp95 `19.585 m` / Vp95 `25.495 m`
-- libgnss++ `--enable-wide-lane-ar --wide-lane-threshold 0.10`: Fix `818` (+223) / Rate `33.65%` / Hmed `0.799 m` (9 cm gap) / Hp95 `19.971 m` / Vp95 `26.429 m`
+- libgnss++ `--preset odaiba`: Fix `735` (+140) / Rate `32.81%` / Hmed `0.698 m` / Hp95 `19.976 m` / Vp95 `26.440 m`
 
-libgnss++ dominates Fix count, Hp95, and Vp95 at any config; Hmed is the sole
-demo5 edge under default flags, and Phase 2 wide-lane AR closes it to 9 cm.
+libgnss++ defaults dominate Fix count, Hp95, and Vp95; `--preset odaiba` trades
+some default Fix count for the remaining Hmed win and beats demo5 across the
+full table.
 
 | RTKLIB 2D | libgnss++ 2D |
 |---|---|

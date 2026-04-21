@@ -2,9 +2,9 @@
 
 gnssplusplus `develop` (post PR #19–#23) dominates RTKLIB `demo5` on the
 PPC-Dataset Tokyo and Nagoya urban runs across Fix count, rate, and precision
-— with no Phase 2 opt-in flags. UrbanNav-Odaiba is dominated on Fix count,
-Hp95, and Vp95; Hmed is within 9 cm of demo5 with
-`--enable-wide-lane-ar --wide-lane-threshold 0.10` opted in.
+— with no Phase 2 opt-in flags. UrbanNav-Odaiba now has an explicit
+`--preset odaiba` opt-in profile that beats demo5 on Fix count, rate, Hmed,
+Hp95, and Vp95.
 
 All runs below use `--mode kinematic --preset low-cost --match-tolerance-s 0.25`.
 
@@ -35,7 +35,7 @@ Current checked-in snapshot (kinematic, low-cost preset):
 |----------------------------------------------------------------------------|-----------------:|------------:|:---------------------:|:-----------:|:-----------:|
 | RTKLIB demo5                                                               | 595              | 7.22%       | **0.707**             | 27.878      | 45.212      |
 | libgnss++ default                                                          | **1268** (+673)  | **36.98%**  | 1.707                 | **19.585**  | **25.495**  |
-| libgnss++ `--enable-wide-lane-ar --wide-lane-threshold 0.10`               | 818 (+223)       | 33.65%      | **0.799** (9 cm gap)  | **19.971**  | **26.429**  |
+| libgnss++ `--preset odaiba`                                                | **735** (+140)   | **32.81%**  | **0.698**             | **19.976**  | **26.440**  |
 
 | RTKLIB 2D | libgnss++ 2D |
 |---|---|
