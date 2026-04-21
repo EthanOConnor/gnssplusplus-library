@@ -111,7 +111,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--use-existing-rtklib-solution", action="store_true")
     parser.add_argument("--rtklib-solver-wall-time-s", type=float, default=None)
     parser.add_argument("--match-tolerance-s", type=float, default=0.25)
-    parser.add_argument("--preset", choices=("survey", "low-cost", "moving-base", "urban-nav"), default=None)
+    parser.add_argument("--preset", choices=("survey", "low-cost", "moving-base"), default=None)
     parser.add_argument("--arfilter", dest="arfilter", action="store_true")
     parser.add_argument("--no-arfilter", dest="arfilter", action="store_false")
     parser.set_defaults(arfilter=None)
