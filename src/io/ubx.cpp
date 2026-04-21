@@ -203,6 +203,23 @@ bool UBXDecoder::decodeRawx(const UBXMessage& message, ObservationData& obs_data
         obs_data.receiver_position = last_nav_pvt_.position_ecef;
     }
 
+    // Epoch-level dt_ms for locktime monotonicity check. A brief receiver
+    // outage between two received epochs clears then restarts `locktime`;
+    // the post-outage value will be < (prev + dt_ms), revealing the slip
+    // even though `locktime == 0` alone would not.
+    double epoch_dt_s = 0.0;
+    const bool have_prev_epoch = rawx_has_prev_tow_;
+    if (have_prev_epoch) {
+        epoch_dt_s = receiver_tow - rawx_prev_tow_;
+        // Week rollover or backwards-in-time (replay seek) → reset history.
+        if (!std::isfinite(epoch_dt_s) || epoch_dt_s < 0.0) {
+            rawx_lock_history_.clear();
+            epoch_dt_s = 0.0;
+        }
+    }
+    const uint32_t epoch_dt_ms =
+        static_cast<uint32_t>(std::max(0.0, std::round(epoch_dt_s * 1000.0)));
+
     for (uint8_t index = 0; index < num_measurements; ++index) {
         const size_t base = 16U + static_cast<size_t>(index) * 32U;
         const uint8_t gnss_id = payload[base + 20];
@@ -235,14 +252,49 @@ bool UBXDecoder::decodeRawx(const UBXMessage& message, ObservationData& obs_data
         obs.pseudorange = pseudorange;
         obs.carrier_phase = carrier_phase;
         obs.doppler = doppler;
-        obs.loss_of_lock = locktime == 0;
-        obs.lli = obs.loss_of_lock ? 1 : 0;
+
+        // LLI bit 0: loss-of-lock (RINEX convention).
+        //   locktime == 0: receiver reports not-locked right now.
+        //   locktime decreased relative to (prev + dt_ms): a brief outage
+        //   occurred between the two received epochs; u-blox has already
+        //   re-acquired. Saturated (65535 ms) locktime stays saturated, so
+        //   once either side hits the ceiling we can no longer use the
+        //   monotonicity check — fall back to `locktime == 0` only.
+        //
+        // LLI bit 1: opposite-wavelength / half-cycle-ambiguous.
+        //   u-blox trkStat bit 2 (`halfCyc`) SET means the half-cycle has
+        //   been resolved. The RINEX bit has the opposite polarity: set
+        //   when the half-cycle is NOT known. See sibling project
+        //   `glean/src/ubx_rxm.c` for the canonical polarity comment.
+        const auto lock_key = std::make_pair(obs.satellite, signal_type);
+        const auto prev_it = rawx_lock_history_.find(lock_key);
+        bool lost_lock = (locktime == 0);
+        if (!lost_lock && have_prev_epoch && prev_it != rawx_lock_history_.end()) {
+            const uint16_t prev_locktime = prev_it->second.locktime;
+            constexpr uint16_t kLocktimeSaturation = 65535;
+            if (prev_locktime < kLocktimeSaturation && locktime < kLocktimeSaturation) {
+                const uint32_t expected = static_cast<uint32_t>(prev_locktime) + epoch_dt_ms;
+                if (static_cast<uint32_t>(locktime) < expected) {
+                    lost_lock = true;
+                }
+            }
+        }
+        const bool half_cycle_ambiguous = (trk_stat & 0x04U) == 0;
+
+        obs.loss_of_lock = lost_lock;
+        obs.lli = static_cast<uint8_t>((lost_lock ? 0x01U : 0x00U) |
+                                       (half_cycle_ambiguous ? 0x02U : 0x00U));
         obs.valid = obs.has_pseudorange || obs.has_carrier_phase || obs.has_doppler;
+
+        rawx_lock_history_[lock_key] = RawxLockState{locktime, receiver_tow};
 
         if (obs.valid) {
             obs_data.addObservation(obs);
         }
     }
+
+    rawx_prev_tow_ = receiver_tow;
+    rawx_has_prev_tow_ = true;
 
     return !obs_data.isEmpty();
 }

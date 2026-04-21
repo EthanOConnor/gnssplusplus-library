@@ -186,6 +186,105 @@ TEST(UBXDecoderTest, DecodesNavPvtMessage) {
     EXPECT_NEAR(nav_pvt.vertical_accuracy_m, 2.3, 1e-6);
 }
 
+TEST(UBXDecoderTest, RawxLliBit1SetWhenHalfCycleUnresolved) {
+    // trkStat = 0x03 (prValid + cpValid, halfCyc CLEAR) means the carrier
+    // half-cycle is still ambiguous. The RINEX LLI bit-1 polarity is
+    // opposite to u-blox `halfCyc` (see glean/src/ubx_rxm.c:155-159); the
+    // decoder must surface it.
+    io::UBXDecoder decoder;
+    const auto rawx = buildRawxMessage({
+        RawxMeasurement{20200000.25, 110000.5, -1234.5f, 0, 12, 0, 500, 45,
+                        /*trk_stat=*/0x03}
+    });
+
+    const auto decoded = decoder.decode(rawx.data(), rawx.size());
+    ASSERT_EQ(decoded.size(), 1U);
+    ObservationData obs_data;
+    ASSERT_TRUE(decoder.decodeRawx(decoded.front(), obs_data));
+    ASSERT_EQ(obs_data.observations.size(), 1U);
+
+    const Observation& obs = obs_data.observations.front();
+    EXPECT_EQ(obs.lli & 0x02U, 0x02U) << "half-cycle-ambiguous bit must be set";
+    EXPECT_EQ(obs.lli & 0x01U, 0x00U) << "loss-of-lock bit must be clear";
+    EXPECT_FALSE(obs.loss_of_lock);
+}
+
+TEST(UBXDecoderTest, RawxLliBit1ClearWhenHalfCycleResolved) {
+    // trkStat = 0x07 (prValid + cpValid + halfCyc SET) ⇒ half-cycle known.
+    io::UBXDecoder decoder;
+    const auto rawx = buildRawxMessage({
+        RawxMeasurement{20200000.25, 110000.5, -1234.5f, 0, 12, 0, 500, 45,
+                        /*trk_stat=*/0x07}
+    });
+
+    const auto decoded = decoder.decode(rawx.data(), rawx.size());
+    ASSERT_EQ(decoded.size(), 1U);
+    ObservationData obs_data;
+    ASSERT_TRUE(decoder.decodeRawx(decoded.front(), obs_data));
+    ASSERT_EQ(obs_data.observations.size(), 1U);
+
+    const Observation& obs = obs_data.observations.front();
+    EXPECT_EQ(obs.lli, 0x00U);
+    EXPECT_FALSE(obs.loss_of_lock);
+}
+
+TEST(UBXDecoderTest, RawxLliBit0SetWhenLocktimeDropsBetweenEpochs) {
+    // Two sequential RAWX epochs 1 second apart. On the second epoch the
+    // reported locktime is only 300 ms, which is less than (prev 500 ms +
+    // dt 1000 ms) = 1500 ms expected. This means the receiver briefly
+    // lost lock between the two epochs and re-acquired. The decoder must
+    // flag LLI bit-0 even though locktime != 0.
+    io::UBXDecoder decoder;
+    const auto epoch1 = buildRawxMessage({
+        RawxMeasurement{20200000.25, 110000.5, -1234.5f, 0, 12, 0,
+                        /*locktime=*/500, 45, /*trk_stat=*/0x07}
+    }, /*tow=*/100.0);
+    const auto epoch2 = buildRawxMessage({
+        RawxMeasurement{20200500.00, 110050.5, -1234.5f, 0, 12, 0,
+                        /*locktime=*/300, 45, /*trk_stat=*/0x07}
+    }, /*tow=*/101.0);
+
+    auto decoded1 = decoder.decode(epoch1.data(), epoch1.size());
+    ObservationData obs1;
+    ASSERT_TRUE(decoder.decodeRawx(decoded1.front(), obs1));
+    EXPECT_EQ(obs1.observations.front().lli, 0x00U)
+        << "first epoch should establish the baseline without LLI";
+
+    auto decoded2 = decoder.decode(epoch2.data(), epoch2.size());
+    ObservationData obs2;
+    ASSERT_TRUE(decoder.decodeRawx(decoded2.front(), obs2));
+    ASSERT_EQ(obs2.observations.size(), 1U);
+    const Observation& obs = obs2.observations.front();
+    EXPECT_EQ(obs.lli & 0x01U, 0x01U)
+        << "locktime decrease across epochs must raise LLI bit-0";
+    EXPECT_TRUE(obs.loss_of_lock);
+}
+
+TEST(UBXDecoderTest, RawxLliZeroUnderCleanTracking) {
+    // Monotonic locktime, halfCyc resolved across two epochs ⇒ clean track.
+    io::UBXDecoder decoder;
+    const auto epoch1 = buildRawxMessage({
+        RawxMeasurement{20200000.25, 110000.5, -1234.5f, 0, 12, 0,
+                        /*locktime=*/500, 45, /*trk_stat=*/0x07}
+    }, /*tow=*/100.0);
+    const auto epoch2 = buildRawxMessage({
+        RawxMeasurement{20200500.00, 110050.5, -1234.5f, 0, 12, 0,
+                        /*locktime=*/1500, 45, /*trk_stat=*/0x07}
+    }, /*tow=*/101.0);
+
+    auto decoded1 = decoder.decode(epoch1.data(), epoch1.size());
+    ObservationData obs1;
+    ASSERT_TRUE(decoder.decodeRawx(decoded1.front(), obs1));
+    auto decoded2 = decoder.decode(epoch2.data(), epoch2.size());
+    ObservationData obs2;
+    ASSERT_TRUE(decoder.decodeRawx(decoded2.front(), obs2));
+
+    EXPECT_EQ(obs1.observations.front().lli, 0x00U);
+    EXPECT_EQ(obs2.observations.front().lli, 0x00U);
+    EXPECT_FALSE(obs1.observations.front().loss_of_lock);
+    EXPECT_FALSE(obs2.observations.front().loss_of_lock);
+}
+
 TEST(UBXDecoderTest, DecodesRawxObservationEpoch) {
     io::UBXDecoder decoder;
     const auto rawx_message = buildRawxMessage();

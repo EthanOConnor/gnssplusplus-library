@@ -97,6 +97,20 @@ private:
     uint16_t last_gps_week_ = 0;
     bool has_last_gps_week_ = false;
 
+    // Per-(satellite,signal) tracking state for RAWX LLI derivation.
+    // trkStat's `locktime` (0..65535 ms) must advance by at least the
+    // inter-epoch delta for lock to be considered continuous; any smaller
+    // advance implies a brief loss-of-lock that u-blox healed mid-epoch.
+    // trkStat bit 2 (halfCyc) clear means the phase half-cycle is still
+    // ambiguous; this maps to RINEX LLI bit-1.
+    struct RawxLockState {
+        uint16_t locktime = 0;
+        double receiver_tow = 0.0;
+    };
+    std::map<std::pair<SatelliteId, SignalType>, RawxLockState> rawx_lock_history_;
+    double rawx_prev_tow_ = 0.0;
+    bool rawx_has_prev_tow_ = false;
+
     static uint16_t messageKey(uint8_t message_class, uint8_t message_id);
     static bool validateChecksum(const uint8_t* data, size_t payload_length, uint8_t ck_a, uint8_t ck_b);
 };
