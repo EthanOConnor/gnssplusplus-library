@@ -1829,6 +1829,73 @@ bool RTKProcessor::resolveAmbiguities(std::vector<DDPair> dd_pairs) {
                   << " ratio=" << bie_result.ratio << "\n";
         return true;
     }
+    if (rtk_config_.ar_mode == RTKConfig::AmbiguityResolutionMode::BIE_PAR) {
+        // BIE+PAR hybrid (LAMBDA 4.0 recommended flow).
+        //
+        // 1. Run FFRT-PAR to identify a reliable channel subset by
+        //    greedily dropping until Teunissen bootstrap + Verhagen
+        //    FFRT ratio both clear. This is the false-fix guard.
+        // 2. On the surviving subset, run BIE to compute the
+        //    posterior-weighted real-valued ambiguity estimate. This
+        //    is the posterior averager.
+        //
+        // The result combines PAR's "don't fix when you shouldn't"
+        // reliability with BIE's "when you do fix, average multiple
+        // plausible integers" smoothness. Without PAR's gate, BIE
+        // happily commits to whichever wrong-integer candidate has
+        // the highest likelihood (see `feature/best-integer-
+        // equivariant-ambiguity` results); without BIE, PAR is a
+        // hard fix to a single integer that may still be slightly
+        // suboptimal in the MSE sense.
+        rtk_par::FfrtParConfig par_cfg;
+        par_cfg.min_bootstrap_success_rate = rtk_config_.par_min_success_rate;
+        par_cfg.min_ratio = rtk_config_.par_min_ratio;
+        par_cfg.min_partial_size = rtk_config_.par_min_size;
+        par_cfg.max_drops = rtk_config_.par_max_drops;
+        const auto par_result =
+            rtk_par::solveFfrtPar(dd_float, Qb, par_cfg);
+        if (!par_result.fixed) return false;
+
+        const auto subset_matrices = rtk_ar_evaluation::extractSubset(
+            dd_float, Qb, Qab, par_result.surviving_indices);
+
+        rtk_bie::BieConfig bie_cfg;
+        bie_cfg.candidate_pool_size =
+            std::max(2, rtk_config_.bie_pool_size);
+        bie_cfg.distribution =
+            rtk_config_.bie_distribution == RTKConfig::BieDistribution::LAPLACIAN
+                ? rtk_bie::BieDistribution::Laplacian
+                : rtk_bie::BieDistribution::Gaussian;
+        const auto bie_result = rtk_bie::solveBie(
+            subset_matrices.dd_float, subset_matrices.Qb, bie_cfg);
+        if (!bie_result.ok) return false;
+        if (bie_result.best_candidate_weight <
+            rtk_config_.bie_min_best_weight) {
+            return false;
+        }
+
+        VectorXd xa;
+        if (!rtk_ar_evaluation::solveFixedHeadState(
+                head_state, subset_matrices.Qab, subset_matrices.Qb,
+                subset_matrices.dd_float, bie_result.estimate, xa)) {
+            return false;
+        }
+        fixed_baseline_ = xa.head<3>();
+        has_fixed_solution_ = true;
+        last_ar_ratio_ = bie_result.ratio;
+        last_num_fixed_ambiguities_ =
+            static_cast<int>(bie_result.estimate.size());
+        last_dd_pairs_ = dd_pairs;
+        last_best_subset_ = par_result.surviving_indices;
+        last_dd_fixed_ = bie_result.estimate;
+        std::clog << "[RTK-AR] BIE+PAR n=" << bie_result.estimate.size()
+                  << "/" << nb << " drops=" << par_result.drops
+                  << " best_w=" << bie_result.best_candidate_weight
+                  << " eff_pool=" << bie_result.effective_pool_size
+                  << " p_succ=" << par_result.bootstrap_success_rate
+                  << "\n";
+        return true;
+    }
     if (rtk_config_.ar_mode == RTKConfig::AmbiguityResolutionMode::PARTIAL) {
         rtk_par::FfrtParConfig par_cfg;
         par_cfg.min_bootstrap_success_rate = rtk_config_.par_min_success_rate;

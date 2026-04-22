@@ -37,7 +37,8 @@ public:
             CONTINUOUS = 1,
             INSTANTANEOUS = 2,
             PARTIAL = 3,
-            BIE = 4  // Best Integer Equivariant (Teunissen 2003, LAMBDA 4.0)
+            BIE = 4,      // Best Integer Equivariant (Teunissen 2003, LAMBDA 4.0)
+            BIE_PAR = 5   // FFRT-PAR false-fix guard + BIE posterior averaging
         };
         enum class GlonassARMode {
             OFF = 0,

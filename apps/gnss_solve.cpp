@@ -574,6 +574,9 @@ SolveConfig parseArguments(int argc, char* argv[]) {
             } else if (value == "bie") {
                 config.ar_mode = libgnss::RTKProcessor::RTKConfig::
                     AmbiguityResolutionMode::BIE;
+            } else if (value == "bie-par" || value == "par-bie") {
+                config.ar_mode = libgnss::RTKProcessor::RTKConfig::
+                    AmbiguityResolutionMode::BIE_PAR;
             } else {
                 argumentError("unsupported --ar-mode value: " + value, argv[0]);
             }
