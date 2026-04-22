@@ -33,4 +33,37 @@ bool lambdaSearch(const VectorXd& float_amb, const MatrixXd& Q_amb,
                   VectorXd& fixed_amb, double& ratio,
                   VectorXd* decorrelated_D = nullptr);
 
+/**
+ * Top-K LAMBDA candidate enumeration.
+ *
+ * Runs the same LAMBDA reduction + MLAMBDA depth-first search as
+ * `lambdaSearch` but returns ALL of the top-K integer candidates and
+ * their squared residuals instead of just the best + the ratio. The
+ * decorrelated LtDL conditional-variance diagonal is also exposed so
+ * consumers can compute the Teunissen-1998 integer-bootstrap success
+ * rate without re-running LAMBDA.
+ *
+ * Primary use case: Best Integer Equivariant (BIE, Teunissen 2003 /
+ * LAMBDA 4.0 / Miao 2024 / Liu 2024) estimators, which form a
+ * posterior-weighted average of multiple integer candidates instead
+ * of hard-fixing to the single ILS solution.
+ *
+ * `out.integers` is `n × m` (each column is one candidate vector in
+ * the original ambiguity space); `out.residuals` is `m` (squared
+ * residuals matching the ratio-test convention). Candidates are
+ * sorted best-first.
+ */
+struct LambdaCandidates {
+    int n = 0;                          ///< Ambiguity dimension.
+    int m = 0;                          ///< Candidates returned.
+    Eigen::MatrixXd integers;           ///< n × m, each column = one candidate.
+    Eigen::VectorXd residuals;          ///< m squared residuals, sorted ascending.
+    Eigen::VectorXd decorrelated_D;     ///< n post-reduction conditional variances.
+};
+
+bool lambdaSearchCandidates(const VectorXd& float_amb,
+                            const MatrixXd& Q_amb,
+                            int max_candidates,
+                            LambdaCandidates& out);
+
 } // namespace libgnss

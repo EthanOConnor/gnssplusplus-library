@@ -110,6 +110,12 @@ struct SolveConfig {
     double par_min_ratio = 9.0;
     int par_min_size = 4;
     int par_max_drops = 16;
+
+    // BIE (Best Integer Equivariant) mode knobs.
+    int bie_pool_size = 32;
+    libgnss::RTKProcessor::RTKConfig::BieDistribution bie_distribution =
+        libgnss::RTKProcessor::RTKConfig::BieDistribution::GAUSSIAN;
+    double bie_min_best_weight = 0.5;
 };
 
 double timeDiffSeconds(const libgnss::GNSSTime& a, const libgnss::GNSSTime& b) {
@@ -565,8 +571,26 @@ SolveConfig parseArguments(int argc, char* argv[]) {
             } else if (value == "off") {
                 config.ar_mode = libgnss::RTKProcessor::RTKConfig::
                     AmbiguityResolutionMode::OFF;
+            } else if (value == "bie") {
+                config.ar_mode = libgnss::RTKProcessor::RTKConfig::
+                    AmbiguityResolutionMode::BIE;
             } else {
                 argumentError("unsupported --ar-mode value: " + value, argv[0]);
+            }
+        } else if (arg == "--bie-pool-size" && i + 1 < argc) {
+            config.bie_pool_size = std::stoi(argv[++i]);
+        } else if (arg == "--bie-min-best-weight" && i + 1 < argc) {
+            config.bie_min_best_weight = std::stod(argv[++i]);
+        } else if (arg == "--bie-distribution" && i + 1 < argc) {
+            const std::string v(argv[++i]);
+            if (v == "gaussian") {
+                config.bie_distribution =
+                    libgnss::RTKProcessor::RTKConfig::BieDistribution::GAUSSIAN;
+            } else if (v == "laplacian") {
+                config.bie_distribution =
+                    libgnss::RTKProcessor::RTKConfig::BieDistribution::LAPLACIAN;
+            } else {
+                argumentError("unsupported --bie-distribution value: " + v, argv[0]);
             }
         } else if (arg == "--par-min-success-rate" && i + 1 < argc) {
             config.par_min_success_rate = std::stod(argv[++i]);
@@ -789,6 +813,9 @@ int main(int argc, char* argv[]) {
         rtk_config.par_min_ratio = config.par_min_ratio;
         rtk_config.par_min_size = config.par_min_size;
         rtk_config.par_max_drops = config.par_max_drops;
+        rtk_config.bie_pool_size = config.bie_pool_size;
+        rtk_config.bie_distribution = config.bie_distribution;
+        rtk_config.bie_min_best_weight = config.bie_min_best_weight;
         rtk_config.ratio_threshold = config.ratio_threshold;
         rtk_config.ambiguity_ratio_threshold = config.ratio_threshold;
         rtk_config.hold_ambiguity_ratio_threshold = config.hold_ratio_threshold;

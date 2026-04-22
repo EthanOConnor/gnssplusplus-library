@@ -2,6 +2,7 @@
 #include <libgnss++/algorithms/rtk_ar_evaluation.hpp>
 #include <libgnss++/algorithms/rtk_ar_selection.hpp>
 #include <libgnss++/algorithms/lambda.hpp>
+#include <libgnss++/algorithms/rtk_bie.hpp>
 #include <libgnss++/algorithms/rtk_par.hpp>
 #include <libgnss++/algorithms/rtk_measurement.hpp>
 #include <libgnss++/algorithms/rtk_selection.hpp>
@@ -1777,6 +1778,56 @@ bool RTKProcessor::resolveAmbiguities(std::vector<DDPair> dd_pairs) {
     // all prior behavior byte-identically.
     if (rtk_config_.ar_mode == RTKConfig::AmbiguityResolutionMode::OFF) {
         return false;
+    }
+    if (rtk_config_.ar_mode == RTKConfig::AmbiguityResolutionMode::BIE) {
+        // Best Integer Equivariant dispatch. Returns a real-valued
+        // posterior-weighted estimate over LAMBDA's top-K candidate
+        // pool. At high ILS success rates the weights collapse onto
+        // the ILS solution (hard-fix behaviour); at low success rates
+        // they spread, smoothly degrading toward the float — which
+        // dodges the "hard fix or nothing" false-fix cluster PARTIAL
+        // / CONTINUOUS admit in urban multipath.
+        rtk_bie::BieConfig bie_cfg;
+        bie_cfg.candidate_pool_size =
+            std::max(2, rtk_config_.bie_pool_size);
+        bie_cfg.distribution =
+            rtk_config_.bie_distribution == RTKConfig::BieDistribution::LAPLACIAN
+                ? rtk_bie::BieDistribution::Laplacian
+                : rtk_bie::BieDistribution::Gaussian;
+        const auto bie_result = rtk_bie::solveBie(dd_float, Qb, bie_cfg);
+        if (!bie_result.ok) return false;
+
+        // Fallback gate: BIE is only a meaningful improvement over
+        // the float when the weight distribution has concentrated on
+        // a small set of candidates. When the top weight is low, the
+        // posterior is effectively dispersed and the "soft fix" is
+        // no better than the float — worse in practice because the
+        // post-filter treats the output as fixed and suppresses
+        // follow-on epochs.
+        if (bie_result.best_candidate_weight <
+            rtk_config_.bie_min_best_weight) {
+            return false;
+        }
+
+        VectorXd xa;
+        if (!rtk_ar_evaluation::solveFixedHeadState(
+                head_state, Qab, Qb, dd_float, bie_result.estimate, xa)) {
+            return false;
+        }
+        fixed_baseline_ = xa.head<3>();
+        has_fixed_solution_ = true;
+        last_ar_ratio_ = bie_result.ratio;
+        last_num_fixed_ambiguities_ =
+            static_cast<int>(bie_result.estimate.size());
+        last_dd_pairs_ = dd_pairs;
+        last_best_subset_.resize(nb);
+        for (int i = 0; i < nb; ++i) last_best_subset_[i] = i;
+        last_dd_fixed_ = bie_result.estimate;
+        std::clog << "[RTK-AR] BIE n=" << bie_result.estimate.size()
+                  << " best_w=" << bie_result.best_candidate_weight
+                  << " eff_pool=" << bie_result.effective_pool_size
+                  << " ratio=" << bie_result.ratio << "\n";
+        return true;
     }
     if (rtk_config_.ar_mode == RTKConfig::AmbiguityResolutionMode::PARTIAL) {
         rtk_par::FfrtParConfig par_cfg;

@@ -228,4 +228,57 @@ bool lambdaSearch(const VectorXd& float_amb, const MatrixXd& Q_amb,
     return true;
 }
 
+bool lambdaSearchCandidates(const VectorXd& float_amb,
+                            const MatrixXd& Q_amb,
+                            int max_candidates,
+                            LambdaCandidates& out) {
+    const int n = static_cast<int>(float_amb.size());
+    const int m = max_candidates;
+    if (n <= 0 || m < 1) return false;
+
+    std::vector<double> Q(n * n), L(n * n, 0.0), D(n), Z(n * n, 0.0);
+    std::vector<double> a(n), z(n), E(n * m), s(m);
+
+    for (int i = 0; i < n; ++i)
+        for (int j = 0; j < n; ++j)
+            Q[i + j * n] = Q_amb(i, j);
+    for (int i = 0; i < n; ++i) a[i] = float_amb(i);
+    for (int i = 0; i < n; ++i) Z[i + i * n] = 1.0;
+
+    if (ldFactorization(n, Q.data(), L.data(), D.data()) != 0) return false;
+    reduction(n, L.data(), D.data(), Z.data());
+
+    out.decorrelated_D.resize(n);
+    for (int i = 0; i < n; ++i) out.decorrelated_D(i) = D[i];
+
+    for (int i = 0; i < n; ++i) {
+        z[i] = 0.0;
+        for (int j = 0; j < n; ++j) z[i] += Z[j + i * n] * a[j];
+    }
+
+    if (search(n, m, L.data(), D.data(), z.data(), E.data(), s.data()) != 0)
+        return false;
+
+    // Back-transform every candidate column of E via the Z-inverse-
+    // transpose factorisation. Z is unimodular (integer determinant ±1)
+    // so the LU factorisation is computed once and reused.
+    Eigen::Map<const Eigen::MatrixXd> Zm(Z.data(), n, n);
+    Eigen::MatrixXd Zt = Zm.transpose();
+    Eigen::PartialPivLU<Eigen::MatrixXd> lu(Zt);
+    if (lu.matrixLU().diagonal().cwiseAbs().minCoeff() <= 0.0) return false;
+
+    out.integers.resize(n, m);
+    out.residuals.resize(m);
+    for (int k = 0; k < m; ++k) {
+        Eigen::Map<const Eigen::VectorXd> ek(E.data() + k * n, n);
+        Eigen::VectorXd fk = lu.solve(ek);
+        if (!fk.array().isFinite().all()) return false;
+        out.integers.col(k) = fk;
+        out.residuals(k) = s[k];
+    }
+    out.n = n;
+    out.m = m;
+    return true;
+}
+
 } // namespace libgnss

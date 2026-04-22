@@ -36,7 +36,8 @@ public:
             OFF = 0,
             CONTINUOUS = 1,
             INSTANTANEOUS = 2,
-            PARTIAL = 3
+            PARTIAL = 3,
+            BIE = 4  // Best Integer Equivariant (Teunissen 2003, LAMBDA 4.0)
         };
         enum class GlonassARMode {
             OFF = 0,
@@ -173,6 +174,39 @@ public:
         int par_min_size = 4;
         /// Hard cap on channels PAR is willing to drop per epoch.
         int par_max_drops = 16;
+
+        // === BIE knobs (active only when ar_mode == BIE). ===
+        //
+        // Best Integer Equivariant estimation (Teunissen 2003) returns
+        // a real-valued posterior-weighted average of LAMBDA's top-K
+        // integer candidates rather than a hard integer fix. As the
+        // underlying ILS success rate climbs the weights collapse
+        // onto the best integer (hard-fix behavior); at low success
+        // rates the weights spread, smoothly degrading toward the
+        // float solution. This dodges the "hard fix or nothing"
+        // failure mode that produces false-fix clusters in PARTIAL
+        // on difficult urban multipath.
+        //
+        // LBIE (Liu 2024) swaps the Gaussian weight for a Laplacian,
+        // trading peak concentration for outlier robustness — useful
+        // on low-cost receivers with heavy-tailed residuals.
+
+        enum class BieDistribution { GAUSSIAN = 0, LAPLACIAN = 1 };
+        /// Candidate pool size passed to LAMBDA's top-K enumeration.
+        /// Miao 2024 recommends 20–50; 32 is a safe default.
+        int bie_pool_size = 32;
+        /// Weighting distribution over the candidate cloud.
+        BieDistribution bie_distribution = BieDistribution::GAUSSIAN;
+        /// BIE fallback gate: when the best candidate's posterior
+        /// weight is below this threshold, the estimator has spread
+        /// weight across too many candidates for a "soft fix" to be
+        /// meaningfully tighter than the float solution. In that
+        /// regime BIE returns failure and the solver stays on the
+        /// float solution instead of forcing a weak soft fix into the
+        /// output. 0.5 is empirically a reasonable default for urban
+        /// RTK (see Liu 2024 Fig. 6); raise toward 0.9 for SoL-class
+        /// use cases, lower to 0.0 to always emit a soft fix.
+        double bie_min_best_weight = 0.5;
     };
 
     RTKProcessor();
